@@ -65,16 +65,20 @@ while running:
             running = False
         elif event.type == pygame.KEYDOWN:
             degree = KEY_MAP.get(event.key)
-            synth.note_on(degree)
+            if degree:
+                synth.note_on(degree)
         elif event.type == pygame.KEYUP:
             degree = KEY_MAP.get(event.key)
-            synth.note_off(degree)
+            if degree:
+                synth.note_off(degree)
         elif event.type == pygame.JOYBUTTONDOWN:
             degree = JOY_BUTTON_MAP.get(event.button)
-            synth.note_on(degree)
+            if degree:
+                synth.note_on(degree)
         elif event.type == pygame.JOYBUTTONUP:
             degree = JOY_BUTTON_MAP.get(event.button)
-            synth.note_off(degree)
+            if degree:
+                synth.note_off(degree)
         elif event.type == pygame.JOYHATMOTION:
             hx, hy = event.value
             if hy == 1:

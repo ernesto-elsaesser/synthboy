@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import math
 import array
 
 import pygame
@@ -8,7 +7,6 @@ import dsl
 
 
 BLOCK_SIZE = 256
-QUEUE_TARGET = 3  # Number of queued blocks to keep audio smooth
 
 BLACK = (0, 0, 0)
 WHITE = (255, 255, 255)
@@ -40,11 +38,22 @@ JOY_BUTTON_MAP = {
     7: 2,  # START / Menu
 }
 
-MAJOR_SCALE = [0, 2, 4, 5, 7, 9, 11]
+
+synth = dsl.Synth("major", 16000, 0.2)
+
+
+def render_block():
+    pcm = array.array("h")
+    for _ in range(BLOCK_SIZE):
+        sample = synth.sample()
+        sample = min(-1.0, max(1.0, sample))
+        pcm.append(int(sample * 32767))
+    pcm_bytes = pcm.tobytes()
+    return pygame.mixer.Sound(buffer=pcm_bytes)
 
 
 pygame.init()
-pygame.mixer.init(frequency=dsl.SAMPLE_RATE, size=-16, channels=1, buffer=BLOCK_SIZE)
+pygame.mixer.init(frequency=synth.sample_rate, size=-16, channels=1, buffer=BLOCK_SIZE)
 pygame.joystick.init()
 
 joysticks = [pygame.joystick.Joystick(i) for i in range(pygame.joystick.get_count())]
@@ -52,10 +61,8 @@ for joy in joysticks:
     joy.init()
 
 screen = pygame.display.set_mode((640, 480))
-pygame.display.set_caption("Piano")
 
 channel = pygame.mixer.Channel(0)
-synth = dsl.Synth("major", 0.5)
 clock = pygame.time.Clock()
 
 running = True
@@ -81,32 +88,24 @@ while running:
                 synth.note_off(degree)
         elif event.type == pygame.JOYHATMOTION:
             hx, hy = event.value
+            shift = 0
             if hy == 1:
-                synth.shift = 12
+                shift += 12
             elif hy == -1:
-                synth.shift = -12
-            elif hx == -1:
-                synth.shift = -1
+                shift -= 12
+            if hx == -1:
+                shift -= 1
             elif hx == 1:
-                synth.shift = 1
-            else:
-                synth.shift = 0
+                shift += 1
+            synth.shift = shift
 
-    # Keep a small queue of audio chunks buffered for low-latency playback
-    queued = (1 if channel.get_sound() else 0) + (1 if channel.get_queue() else 0)
-    while queued < QUEUE_TARGET:
-        samples = synth.get_samples(BLOCK_SIZE)
-        pcm = array.array("h")
-        for sample in samples:
-            val = max(-1.0, min(1.0, sample))
-            pcm.append(int(val * 32767))
-        pcm_bytes = pcm.tobytes()
-        sound = pygame.mixer.Sound(buffer=pcm_bytes)
-        if not channel.get_busy():
-            channel.play(sound)
-        else:
-            channel.queue(sound)
-        queued += 1
+    if channel.get_sound() is None:
+        sound = render_block()
+        channel.play(sound)
+
+    if channel.get_queue() is None:
+        sound = render_block()
+        channel.queue(sound)
 
     screen.fill(BLACK)
     for degree in range(1, 8):

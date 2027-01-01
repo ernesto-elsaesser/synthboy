@@ -1,22 +1,8 @@
 #!/usr/bin/env python3
 import math
-import array
 
 
-SAMPLE_RATE = 16000
-
-# frequency detune, LFO frequency, LFO depth
-UNISON = [
-    # (1.01, 5.2, 0.001),
-    (1.0, 5, 0.001),
-    # (0.99, 5.4, 0.001),
-]
-
-LFO_UPDATE_INTERVAL = 16
-
-ATTACK_TIME = 0.05
-RELEASE_TIME = 0.1
-LPF_ALPHA = 0.3  # ~1200 Hz
+TWOPI = 2.0 * math.pi
 
 SCALES = {
     "major": [0, 2, 4, 5, 7, 9, 11],
@@ -27,41 +13,28 @@ ENV_ATTACK = 1
 ENV_SUSTAIN = 2
 ENV_RELEASE = 3
 
-TWOPI = 2.0 * math.pi
-
 
 class Oscillator:
 
-    def __init__(self, frequency: float, lfo_frequency: float, lfo_depth: float):
+    def __init__(self, step_len: float):
+        self.delta = TWOPI * step_len
         self.phase = 0.0
-        self.phase_delta = TWOPI * frequency / SAMPLE_RATE
 
-        self.lfo_phase = 0.0
-        self.lfo_level = 1.0
-        self.lfo_delta = TWOPI * lfo_frequency / SAMPLE_RATE
-        self.lfo_depth = lfo_depth
-
-    def lfo_step(self, frame_count: int):
-        self.lfo_level = 1.0 + self.lfo_depth * math.sin(self.lfo_phase)
-        self.lfo_phase = (self.lfo_phase + self.lfo_delta * frame_count) % TWOPI
-
-    def sample(self) -> float:
-        phase = self.phase
-        value = math.sin(phase)
-        mod_delta = self.phase_delta * self.lfo_level
-        self.phase = (phase + mod_delta) % TWOPI
+    def sample(self, delta_scale: float = 1.0) -> float:
+        value = math.sin(self.phase)
+        self.phase = (self.phase + self.delta * delta_scale) % TWOPI
         return value
 
 
-class ADSREnvelope:
+class Envelope:
 
-    def __init__(self, pitch: int, volume: float = 1.0):
-        frequency = 440.0 * 2 ** (pitch / 12)
+    def __init__(self, osc: Oscillator, attack_len: float, release_len: float,
+                 volume: float = 1.0):
+        self.osc = osc
         self.volume = volume
-        self.oscs = [
-            Oscillator(frequency * fd, lf, ld)
-            for fd, lf, ld in UNISON
-        ]
+        self.attack_step = 1.0 / attack_len
+        self.release_step = 1.0 / release_len
+
         self.state = ENV_OFF
         self.level = 0.0
 
@@ -71,85 +44,82 @@ class ADSREnvelope:
     def release(self):
         self.state = ENV_RELEASE
 
-    def add_frames(self, buffer: list[float], count: int) -> bool:
-        state = self.state
-        level = self.level
+    def sample(self, delta_scale: float) -> float:
+        if self.state == ENV_ATTACK:
+            self.level += self.attack_step
+            if self.level >= 1.0:
+                self.level = 1.0
+                self.state = ENV_SUSTAIN
+        elif self.state == ENV_RELEASE:
+            self.level -= self.release_step
+            if self.level <= 0.0:
+                self.level = 0.0
+                self.state = ENV_OFF
 
-        if state == ENV_OFF:
-            return True
-
-        oscs = self.oscs
-
-        attack_delta = 1.0 / (ATTACK_TIME * SAMPLE_RATE)
-        release_delta = 1.0 / (RELEASE_TIME * SAMPLE_RATE)
-        norm_factor = 1.0 / len(oscs)
-
-        for n in range(count):
-            if state == ENV_ATTACK:
-                level += attack_delta
-                if level >= 1.0:
-                    level = 1.0
-                    state = ENV_SUSTAIN
-            elif state == ENV_RELEASE:
-                level -= release_delta
-                if level <= 0.0:
-                    self.level = 0.0
-                    self.state = ENV_OFF
-                    return True
-
-            sample = 0.0
-            for osc in oscs:
-                sample += osc.sample()
-            sample /= len(oscs)
-
-            buffer[n] += sample * level * self.volume
-
-            if n % LFO_UPDATE_INTERVAL == 0:
-                for osc in oscs:
-                    osc.lfo_step(LFO_UPDATE_INTERVAL)
-
-        self.state = state
-        self.level = level
-
-        return False
+        sample = self.osc.sample(delta_scale)
+        return sample * self.level * self.volume
 
 
 class Synth:
 
-    def __init__(self, scale: str, volume: float):
+
+    def __init__(self,
+                 scale: str,
+                 sample_rate: int,
+                 volume: float = 1.0,
+                 lfo_frequency: float = 5.0,
+                 lfo_depth: float = 0.001,
+                 lpf_alpha: float = 0.3,  # ~1200 Hz
+                 attack_dur: float = 0.05,  # seconds
+                 release_dur: float = 0.1,  # seconds
+                 ):
+
         self.scale = SCALES[scale]
+        self.sample_rate = sample_rate
         self.volume = volume
+
+        self.attack = attack_dur * sample_rate
+        self.release = release_dur * sample_rate
+
         self.shift = 0
-        self.lpf_state = 0.0
-        self.envelopes: dict[int, ADSREnvelope] = {}
+        self.notes: dict[int, Envelope] = {}
         self.playing = [False] * 8
 
+        self.lfo = Oscillator(lfo_frequency / sample_rate)
+        self.lfo_depth = lfo_depth
+
+        # low-pass filter
+        self.lpf_alpha = lpf_alpha  
+        self.lpf_state = 0.0
+
     def note_on(self, degree: int, volume: float = 1.0):
-        env = self.envelopes.get(degree)
+        env = self.notes.get(degree)
         if env is None:
             pitch = self.scale[degree - 1] + self.shift
-            env = ADSREnvelope(pitch, volume)
-            self.envelopes[degree] = env
+            frequency = 440.0 * 2 ** (pitch / 12)
+            osc = Oscillator(frequency / self.sample_rate)
+            env = Envelope(osc, self.attack, self.release, volume)
+            self.notes[degree] = env
         env.attack()
         self.playing[degree] = True
 
     def note_off(self, degree: int):
-        self.envelopes[degree].release()
+        env = self.notes.get(degree)
+        if env is not None:
+            env.release()
         self.playing[degree] = False
 
-    def get_samples(self, count: int) -> list[float]:
-        mix = [0.0] * count
-        for degree, env in list(self.envelopes.items()):
-            if env.add_frames(mix, count):
-                del self.envelopes[degree]
+    def sample(self) -> float:
 
-        # low pass filter
-        lpf_state = self.lpf_state
-        samples = []
-        for sample in mix:
-            lpf_state += (sample - lpf_state) * LPF_ALPHA
-            samples.append(lpf_state * self.volume)
-        self.lpf_state = lpf_state
+        lfo_sample = self.lfo.sample()
+        delta_scale = 1.0 + self.lfo_depth * lfo_sample
 
-        return samples
+        sample = 0.0
+        for env in self.notes.values():
+            if env.state != ENV_OFF:
+                sample += env.sample(delta_scale)
+
+        self.lpf_state += (sample - self.lpf_state) * self.lpf_alpha
+
+        return self.lpf_state * self.volume
 

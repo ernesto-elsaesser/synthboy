@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import math
 import ctypes
 
 from pysdl import *
@@ -51,25 +50,17 @@ wh = wsurf.contents.h
 wrect = SDL_Rect(0, 0, ww, wh)
 
 
-def hcenter(surf, y):
-    w = surf.contents.w
-    h = surf.contents.h
-    x = (ww // 2) - (w // 2)
-    return SDL_Rect(x ,y, w, h)
-
-
-synth = dsl.Synth("major", 0.5)
+synth = dsl.Synth("major", 16000, 0.5)
 
 
 def audio_callback(userdata, stream, length):
     count = length // 4
-    samples = synth.get_samples(count)
     out_ptr = ctypes.cast(stream, ctypes.POINTER(ctypes.c_float))
-    for n, sample in enumerate(samples):
-        out_ptr[n] = samples
+    for i in range(count):
+        out_ptr[n] = synth.sample()
 
 
-desired = SDL_AudioSpec(dsl.SAMPLE_RATE, AUDIO_F32SYS, 1, BLOCK_SIZE)
+desired = SDL_AudioSpec(synth.sample_rate, AUDIO_F32SYS, 1, BLOCK_SIZE)
 callback_func = SDL_AudioCallback(audio_callback)
 desired.callback = callback_func
 devid = SDL_OpenAudioDevice(None, 0, desired, None, 0)
@@ -93,11 +84,13 @@ while running:
             op = KEY_MAP.get(event.key.keysym.scancode)
             if op is None:
                 continue
+            if event.key.repeat:
+                continue
 
             if op[0] == OP_QUIT:
                 running = False
             elif op[0] == OP_SHIFT:
-                synth.shift = op[1]
+                synth.shift += op[1]
             elif op[0] == OP_PLAY:
                 degree = op[1]
                 synth.note_on(degree, 1.0)
@@ -108,14 +101,14 @@ while running:
                 continue
 
             if op[0] == OP_SHIFT:
-                synth.shift = 0
+                synth.shift -= op[1]
             elif op[0] == OP_PLAY:
                 degree = op[1]
                 synth.note_off(degree)
 
     SDL_FillRect(wsurf, wrect, black)
     for degree in range(1, 8):
-        color = blue if synth.played[degree] else white
+        color = blue if synth.playing[degree] else white
         rect = SDL_Rect(60 + degree * 60, 220, 40, 40)
         SDL_FillRect(wsurf, rect, color)
 

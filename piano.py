@@ -2,16 +2,10 @@
 import math
 import ctypes
 
-# local PySDL2 folder
-from pysdl import *
-
-
-# TODO: convert to C again
-
 
 SAMPLE_RATE = 16000
 BLOCK_SIZE = 256
-MASTER_VOL = 0.2
+MASTER_VOL = 0.5
 
 # frequency detune, LFO frequency, LFO depth
 UNISON = [
@@ -205,83 +199,95 @@ class Synth:
         self.lpf_state = lpf_state
 
 
-SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)
+try:
 
-window = SDL_CreateWindow(b"Piano", 0, 0, 640, 480, SDL_WINDOW_SHOWN)
+    # local PySDL2 folder
+    from pysdl import *
 
-wsurf = SDL_GetWindowSurface(window)
-ww = wsurf.contents.w
-wh = wsurf.contents.h
-wrect = SDL_Rect(0, 0, ww, wh)
+    SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)
 
+    window = SDL_CreateWindow(b"Piano", 0, 0, 640, 480, SDL_WINDOW_SHOWN)
 
-def hcenter(surf, y):
-    w = surf.contents.w
-    h = surf.contents.h
-    x = (ww // 2) - (w // 2)
-    return SDL_Rect(x ,y, w, h)
+    wsurf = SDL_GetWindowSurface(window)
+    ww = wsurf.contents.w
+    wh = wsurf.contents.h
+    wrect = SDL_Rect(0, 0, ww, wh)
 
 
-synth = Synth(MAJOR_SCALE)
+    def hcenter(surf, y):
+        w = surf.contents.w
+        h = surf.contents.h
+        x = (ww // 2) - (w // 2)
+        return SDL_Rect(x ,y, w, h)
 
-desired = SDL_AudioSpec(SAMPLE_RATE, AUDIO_F32SYS, 1, BLOCK_SIZE)
-callback_func = SDL_AudioCallback(synth.audio_callback)
-desired.callback = callback_func
-devid = SDL_OpenAudioDevice(None, 0, desired, None, 0)
-SDL_PauseAudioDevice(devid, 0)
 
-color_bg = SDL_MapRGB(wsurf.contents.format, 0, 0, 0)
-color_fg = SDL_MapRGB(wsurf.contents.format, 255, 255, 255)
+    synth = Synth(MAJOR_SCALE)
 
-event = SDL_Event()
+    desired = SDL_AudioSpec(SAMPLE_RATE, AUDIO_F32SYS, 1, BLOCK_SIZE)
+    callback_func = SDL_AudioCallback(synth.audio_callback)
+    desired.callback = callback_func
+    devid = SDL_OpenAudioDevice(None, 0, desired, None, 0)
+    SDL_PauseAudioDevice(devid, 0)
 
-played_degrees = set()
+    black = SDL_MapRGB(wsurf.contents.format, 0, 0, 0)
+    white = SDL_MapRGB(wsurf.contents.format, 255, 255, 255)
+    blue = SDL_MapRGB(wsurf.contents.format, 80, 160, 255)
 
-running = True
+    event = SDL_Event()
 
-while running:
-    while SDL_PollEvent(ctypes.byref(event)) != 0:
+    played_degrees = set()
 
-        if event.type == SDL_QUIT:
-            running = False
+    running = True
 
-        elif event.type == SDL_KEYDOWN:
-            op = KEY_MAP.get(event.key.keysym.scancode)
-            if op is None:
-                continue
+    while running:
+        while SDL_PollEvent(ctypes.byref(event)) != 0:
 
-            if op[0] == OP_QUIT:
+            if event.type == SDL_QUIT:
                 running = False
-            elif op[0] == OP_SHIFT:
-                synth.shift = op[1]
-            elif op[0] == OP_PLAY:
-                degree = op[1]
-                if degree not in played_degrees:
-                    synth.note_on(degree, 1.0)
-                    played_degrees.add(degree)
 
-        elif event.type == SDL_KEYUP:
-            op = KEY_MAP.get(event.key.keysym.scancode)
-            if op is None:
-                continue
+            elif event.type == SDL_KEYDOWN:
+                op = KEY_MAP.get(event.key.keysym.scancode)
+                if op is None:
+                    continue
 
-            if op[0] == OP_SHIFT:
-                synth.shift = 0
-            elif op[0] == OP_PLAY:
-                degree = op[1]
-                if degree in played_degrees:
-                    synth.note_off(degree)
-                    played_degrees.remove(degree)
+                if op[0] == OP_QUIT:
+                    running = False
+                elif op[0] == OP_SHIFT:
+                    synth.shift = op[1]
+                elif op[0] == OP_PLAY:
+                    degree = op[1]
+                    if degree not in played_degrees:
+                        synth.note_on(degree, 1.0)
+                        played_degrees.add(degree)
 
-    SDL_FillRect(wsurf, wrect, color_bg)
-    for degree in sorted(played_degrees):
-        rect = SDL_Rect(60 + degree * 60, 220, 40, 40)
-        SDL_FillRect(wsurf, rect, color_fg)
+            elif event.type == SDL_KEYUP:
+                op = KEY_MAP.get(event.key.keysym.scancode)
+                if op is None:
+                    continue
 
-    SDL_UpdateWindowSurface(window)
+                if op[0] == OP_SHIFT:
+                    synth.shift = 0
+                elif op[0] == OP_PLAY:
+                    degree = op[1]
+                    if degree in played_degrees:
+                        synth.note_off(degree)
+                        played_degrees.remove(degree)
 
-    SDL_Delay(10)
+        SDL_FillRect(wsurf, wrect, black)
+        for degree in range(1, 8):
+            color = blue if degree in played_degrees else white
+            rect = SDL_Rect(60 + degree * 60, 220, 40, 40)
+            SDL_FillRect(wsurf, rect, color)
 
-SDL_CloseAudioDevice(devid)
-SDL_DestroyWindow(window)
-SDL_Quit()
+        SDL_UpdateWindowSurface(window)
+
+        SDL_Delay(10)
+
+    SDL_CloseAudioDevice(devid)
+    SDL_DestroyWindow(window)
+    SDL_Quit()
+
+except Exception as e:
+    print(e)
+    with open("crash.txt", "w") as f:
+        f.write(str(e))

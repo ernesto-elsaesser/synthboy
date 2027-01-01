@@ -133,7 +133,6 @@ class ADSREnvelope:
         release_delta = 1 / (RELEASE_TIME * SAMPLE_RATE)
         norm_factor = 1  / len(self.oscs)
 
-
         for n in range(count):
 
             if state == ENV_ATTACK:
@@ -176,17 +175,19 @@ class Synth:
 
     def note_on(self, degree: int, volume: float):
 
-        pitch = self.scale[degree] + self.shift
-        env = self.envelopes.get(pitch)
+        print("ON", degree)
+        env = self.envelopes.get(degree)
         if env is None:
+            pitch = self.scale[degree] + self.shift
             env = ADSREnvelope(pitch)
-            self.envelopes[pitch] = env
+            self.envelopes[degree] = env
 
         env.attack(volume)
         
     def note_off(self, pitch: int):
 
-        self.envelopes[pitch].release()
+        print("OFF", degree)
+        self.envelopes[degree].release()
 
     def audio_callback(self, userdata, stream, length):
 
@@ -255,24 +256,26 @@ while running:
                 synth.shift = op[1]
             elif op[0] == OP_PLAY:
                 degree = op[1]
-                synth.note_on(degree, 1.0)
-                played_degrees.add(degree)
+                if degree not in played_degrees:
+                    synth.note_on(degree, 1.0)
+                    played_degrees.add(degree)
 
         elif event.type == SDL_KEYUP:
             op = KEY_MAP.get(event.key.keysym.scancode)
             if op is None:
                 continue
 
-            elif op[0] == OP_SHIFT:
+            if op[0] == OP_SHIFT:
                 synth.shift = 0
             elif op[0] == OP_PLAY:
                 degree = op[1]
-                synth.note_off(degree)
-                played_degrees.remove(degree)
+                if degree in played_degrees:
+                    synth.note_off(degree)
+                    played_degrees.remove(degree)
 
     SDL_FillRect(wsurf, wrect, color_bg)
     for degree in sorted(played_degrees):
-        rect = SDL_Rect(120 + degree * 60, 220, 40, 40)
+        rect = SDL_Rect(60 + degree * 60, 220, 40, 40)
         SDL_FillRect(wsurf, rect, color_fg)
 
     SDL_UpdateWindowSurface(window)
@@ -280,6 +283,5 @@ while running:
     SDL_Delay(10)
 
 SDL_CloseAudioDevice(devid)
-TTF_Quit()
 SDL_DestroyWindow(window)
 SDL_Quit()

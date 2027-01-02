@@ -16,24 +16,28 @@ ENV_RELEASE = 3
 
 class Oscillator:
 
-    def __init__(self, step_len: float):
-        self.delta = TWOPI * step_len
+    def __init__(self, sample_rate: int):
+        self.sample_rate = sample_rate
+        self.delta = 0.0
         self.phase = 0.0
+
+    def set_frequency(self, frequency: float):
+        self.delta = frequency / self.sample_rate
 
     def sample(self, delta_scale: float = 1.0) -> float:
         value = math.sin(self.phase)
-        self.phase = (self.phase + self.delta * delta_scale) % TWOPI
+        self.phase = (self.phase + self.delta * TWOPI * delta_scale) % TWOPI
         return value
 
 
 class Envelope:
 
-    def __init__(self, osc: Oscillator, attack_len: float, release_len: float,
+    def __init__(self, sample_rate: int, attack: float, release: float,
                  volume: float = 1.0):
-        self.osc = osc
+        self.osc = Oscillator(sample_rate)
         self.volume = volume
-        self.attack_step = 1.0 / attack_len
-        self.release_step = 1.0 / release_len
+        self.attack_step = 1.0 / attack * sample_rate
+        self.release_step = 1.0 / release * sample_rate
 
         self.state = ENV_OFF
         self.level = 0.0
@@ -62,48 +66,49 @@ class Envelope:
 
 class Synth:
 
-
     def __init__(self,
                  scale: str,
                  sample_rate: int,
                  volume: float = 1.0,
-                 lfo_frequency: float = 5.0,
+                 attack: float = 0.05,  # seconds
+                 release: float = 0.1,  # seconds
                  lfo_depth: float = 0.001,
+                 lfo_frequency: float = 5.0,
                  lpf_alpha: float = 0.3,  # ~1200 Hz
-                 attack_dur: float = 0.05,  # seconds
-                 release_dur: float = 0.1,  # seconds
                  ):
 
         self.scale = SCALES[scale]
         self.sample_rate = sample_rate
         self.volume = volume
-
-        self.attack = attack_dur * sample_rate
-        self.release = release_dur * sample_rate
+        self.attack = attack
+        self.release = release
+        self.lfo_depth = lfo_depth
 
         self.shift = 0
         self.notes: dict[int, Envelope] = {}
         self.playing = [False] * 8
 
-        self.lfo = Oscillator(lfo_frequency / sample_rate)
-        self.lfo_depth = lfo_depth
+        self.lfo = Oscillator(sample_rate)
+        self.lfo.set_frequency(lfo_frequency)
 
         # low-pass filter
         self.lpf_alpha = lpf_alpha  
         self.lpf_state = 0.0
 
     def note_on(self, degree: int, volume: float = 1.0):
+
         env = self.notes.get(degree)
         if env is None:
-            pitch = self.scale[degree - 1] + self.shift
-            frequency = 440.0 * 2 ** (pitch / 12)
-            osc = Oscillator(frequency / self.sample_rate)
-            env = Envelope(osc, self.attack, self.release, volume)
+            env = Envelope(self.sample_rate, self.attack, self.release, volume)
             self.notes[degree] = env
+        pitch = self.scale[degree - 1] + self.shift
+        frequency = 440.0 * 2 ** (pitch / 12)
+        env.osc.set_frequency(frequency)
         env.attack()
         self.playing[degree] = True
 
     def note_off(self, degree: int):
+
         env = self.notes.get(degree)
         if env is not None:
             env.release()
@@ -121,5 +126,6 @@ class Synth:
 
         self.lpf_state += (sample - self.lpf_state) * self.lpf_alpha
 
-        return self.lpf_state * self.volume
+        output = self.lpf_state * self.volume
+        return min(1.0, max(-1.0, output))
 

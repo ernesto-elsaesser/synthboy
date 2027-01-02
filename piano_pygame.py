@@ -46,7 +46,6 @@ def render_block():
     pcm = array.array("h")
     for _ in range(BLOCK_SIZE):
         sample = synth.sample()
-        sample = min(-1.0, max(1.0, sample))
         pcm.append(int(sample * 32767))
     pcm_bytes = pcm.tobytes()
     return pygame.mixer.Sound(buffer=pcm_bytes)

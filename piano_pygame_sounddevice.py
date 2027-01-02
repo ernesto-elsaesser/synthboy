@@ -35,7 +35,6 @@ def audio_callback(outdata, frames, time, status):
     with synth_lock:
         for i in range(frames):
             outdata[i, 0] = synth.sample()
-    np.clip(outdata, -1.0, 1.0, out=outdata)
 
 
 pygame.init()
@@ -70,29 +69,6 @@ try:
                 if degree:
                     with synth_lock:
                         synth.note_off(degree)
-            elif event.type == pygame.JOYBUTTONDOWN:
-                degree = JOY_BUTTON_MAP.get(event.button)
-                if degree:
-                    with synth_lock:
-                        synth.note_on(degree)
-            elif event.type == pygame.JOYBUTTONUP:
-                degree = JOY_BUTTON_MAP.get(event.button)
-                if degree:
-                    with synth_lock:
-                        synth.note_off(degree)
-            elif event.type == pygame.JOYHATMOTION:
-                hx, hy = event.value
-                shift = 0
-                if hy == 1:
-                    shift += 12
-                elif hy == -1:
-                    shift -= 12
-                if hx == -1:
-                    shift -= 1
-                elif hx == 1:
-                    shift += 1
-                with synth_lock:
-                    synth.shift = shift
 
         with synth_lock:
             playing = list(synth.playing)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import ctypes
 
-from pysdl import *
+from pysdl2 import *
 
 import dsl
 
@@ -39,7 +39,6 @@ KEY_MAP = {
 }
 
 
-
 SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)
 
 window = SDL_CreateWindow(b"Piano", 0, 0, 640, 480, SDL_WINDOW_SHOWN)
@@ -49,7 +48,6 @@ ww = wsurf.contents.w
 wh = wsurf.contents.h
 wrect = SDL_Rect(0, 0, ww, wh)
 
-
 synth = dsl.Synth("major", 16000, 0.5)
 
 
@@ -57,7 +55,7 @@ def audio_callback(userdata, stream, length):
     count = length // 4
     out_ptr = ctypes.cast(stream, ctypes.POINTER(ctypes.c_float))
     for i in range(count):
-        out_ptr[n] = synth.sample()
+        out_ptr[i] = synth.sample()
 
 
 desired = SDL_AudioSpec(synth.sample_rate, AUDIO_F32SYS, 1, BLOCK_SIZE)
